@@ -1,7 +1,9 @@
 using FIAP.Hackaton.ONG.IdentityAPI.Domain.Entities;
+using FIAP.Hackaton.ONG.IdentityAPI.Domain.Events;
 using FIAP.Hackaton.ONG.IdentityAPI.Domain.Exceptions;
 using FIAP.Hackaton.ONG.IdentityAPI.Domain.Interfaces;
 using FIAP.Hackaton.ONG.IdentityAPI.Domain.ValueObjects;
+using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Outbox;
 using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Persistence.Documents;
 using MongoDB.Driver;
 
@@ -10,10 +12,12 @@ namespace FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Persistence.Repositories;
 public sealed class DoadorRepository : IDoadorRepository
 {
     private readonly IMongoCollection<DoadorDocument> _doadores;
+    private readonly OutboxSinal _sinal;
 
-    public DoadorRepository(MongoDbContext context)
+    public DoadorRepository(MongoDbContext context, OutboxSinal sinal)
     {
         _doadores = context.Doadores;
+        _sinal = sinal;
     }
 
     public async Task<bool> ExisteEmailAsync(Email email, CancellationToken cancellationToken) =>
@@ -22,11 +26,15 @@ public sealed class DoadorRepository : IDoadorRepository
     public async Task<bool> ExisteCpfAsync(Cpf cpf, CancellationToken cancellationToken) =>
         await _doadores.CountDocumentsAsync(d => d.Cpf == cpf.Numero, new CountOptions { Limit = 1 }, cancellationToken) > 0;
 
-    public async Task AdicionarAsync(Doador doador, CancellationToken cancellationToken)
+    public async Task AdicionarAsync(Doador doador, IntegrationEvent evento, string routingKey, CancellationToken cancellationToken)
     {
+        var documento = DoadorDocument.FromDomain(doador);
+        documento.Outbox = [OutboxEntry.Criar(evento, routingKey)];
+
         try
         {
-            await _doadores.InsertOneAsync(DoadorDocument.FromDomain(doador), cancellationToken: cancellationToken);
+            await _doadores.InsertOneAsync(documento, cancellationToken: cancellationToken);
+            _sinal.Notificar();
         }
         catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
         {

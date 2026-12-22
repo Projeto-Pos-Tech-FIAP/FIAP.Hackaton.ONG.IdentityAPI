@@ -1,5 +1,4 @@
 using FIAP.Hackaton.ONG.IdentityAPI.Application.DTOs;
-using FIAP.Hackaton.ONG.IdentityAPI.Application.Exceptions;
 using FIAP.Hackaton.ONG.IdentityAPI.Application.Interfaces;
 using FIAP.Hackaton.ONG.IdentityAPI.Application.Security;
 using FIAP.Hackaton.ONG.IdentityAPI.Application.Services;
@@ -21,7 +20,6 @@ public class DoadorServiceTests
 
     private readonly Mock<IDoadorRepository> _repository = new();
     private readonly Mock<IIdentityProvider> _identity = new();
-    private readonly Mock<IEventPublisher> _publisher = new();
     private readonly Mock<IIdentityMetrics> _metrics = new();
     private readonly DoadorService _service;
 
@@ -34,7 +32,6 @@ public class DoadorServiceTests
         _service = new DoadorService(
             _repository.Object,
             _identity.Object,
-            _publisher.Object,
             _metrics.Object,
             new FixedTimeProvider(TestTime.Agora),
             NullLogger<DoadorService>.Instance);
@@ -62,8 +59,8 @@ public class DoadorServiceTests
             It.Is<NovoUsuarioIdentidade>(u => u.Email == "maria@email.com" && u.PrimeiroNome == "Maria" && u.Sobrenome == "Aparecida Souza" && u.Senha == "Doar2026"),
             It.IsAny<CancellationToken>()), Times.Once);
         _identity.Verify(i => i.AtribuirRoleAsync(UsuarioId, RolesSistema.Doador, It.IsAny<CancellationToken>()), Times.Once);
-        _repository.Verify(r => r.AdicionarAsync(It.Is<Doador>(d => d.Id == UsuarioId && d.Cpf.Numero == "52998224725"), It.IsAny<CancellationToken>()), Times.Once);
-        _publisher.Verify(p => p.PublicarAsync(
+        _repository.Verify(r => r.AdicionarAsync(
+            It.Is<Doador>(d => d.Id == UsuarioId && d.Cpf.Numero == "52998224725"),
             It.Is<DoadorCadastradoEvent>(e => e.DoadorId == UsuarioId && e.NomeCompleto == "Maria Aparecida Souza" && e.CorrelationId == "corr-1"),
             RoutingKeys.DoadorCadastrado,
             It.IsAny<CancellationToken>()), Times.Once);
@@ -111,14 +108,13 @@ public class DoadorServiceTests
     public async Task CadastrarAsync_FalhaAoGravarNoMongo_DeveRemoverUsuarioDoKeycloak()
     {
         _repository
-            .Setup(r => r.AdicionarAsync(It.IsAny<Doador>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.AdicionarAsync(It.IsAny<Doador>(), It.IsAny<IntegrationEvent>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ConflictException("Já existe um doador cadastrado com este CPF."));
 
         var acao = () => _service.CadastrarAsync(Request(), null, CancellationToken.None);
 
         await acao.Should().ThrowAsync<ConflictException>();
         _identity.Verify(i => i.RemoverUsuarioAsync(UsuarioId, It.IsAny<CancellationToken>()), Times.Once);
-        _publisher.Verify(p => p.PublicarAsync(It.IsAny<IntegrationEvent>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -132,20 +128,7 @@ public class DoadorServiceTests
 
         await acao.Should().ThrowAsync<IdentityProviderException>();
         _identity.Verify(i => i.RemoverUsuarioAsync(UsuarioId, It.IsAny<CancellationToken>()), Times.Once);
-        _repository.Verify(r => r.AdicionarAsync(It.IsAny<Doador>(), It.IsAny<CancellationToken>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task CadastrarAsync_FalhaAoPublicarEvento_NaoDeveDesfazerOCadastro()
-    {
-        _publisher
-            .Setup(p => p.PublicarAsync(It.IsAny<IntegrationEvent>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new EventPublishException("broker fora", new Exception()));
-
-        var resposta = await _service.CadastrarAsync(Request(), null, CancellationToken.None);
-
-        resposta.Id.Should().Be(UsuarioId);
-        _identity.Verify(i => i.RemoverUsuarioAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.AdicionarAsync(It.IsAny<Doador>(), It.IsAny<IntegrationEvent>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

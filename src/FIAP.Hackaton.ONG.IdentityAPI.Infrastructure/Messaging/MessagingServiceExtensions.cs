@@ -11,7 +11,9 @@ public static class MessagingServiceExtensions
         services.Configure<RabbitMqSettings>(configuration.GetSection(RabbitMqSettings.SectionName));
         services.AddSingleton<IRabbitMqConnection, RabbitMqConnection>();
         services.AddSingleton<RabbitMqTopologyState>();
-        services.AddSingleton<IEventPublisher, RabbitMqEventPublisher>();
+        services.AddSingleton<RabbitMqEventPublisher>();
+        services.AddSingleton<IEventPublisher>(sp => sp.GetRequiredService<RabbitMqEventPublisher>());
+        services.AddSingleton<IMensagemPublisher>(sp => sp.GetRequiredService<RabbitMqEventPublisher>());
         services.AddHostedService<RabbitMqTopologyInitializer>();
         return services;
     }

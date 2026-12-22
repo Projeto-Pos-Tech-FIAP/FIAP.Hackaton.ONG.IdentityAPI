@@ -1,5 +1,4 @@
 using FIAP.Hackaton.ONG.IdentityAPI.Application.DTOs;
-using FIAP.Hackaton.ONG.IdentityAPI.Application.Exceptions;
 using FIAP.Hackaton.ONG.IdentityAPI.Application.Interfaces;
 using FIAP.Hackaton.ONG.IdentityAPI.Application.Security;
 using FIAP.Hackaton.ONG.IdentityAPI.Domain.Entities;
@@ -17,7 +16,6 @@ public sealed class DoadorService : IDoadorService
 
     private readonly IDoadorRepository _repository;
     private readonly IIdentityProvider _identityProvider;
-    private readonly IEventPublisher _publisher;
     private readonly IIdentityMetrics _metrics;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<DoadorService> _logger;
@@ -25,14 +23,12 @@ public sealed class DoadorService : IDoadorService
     public DoadorService(
         IDoadorRepository repository,
         IIdentityProvider identityProvider,
-        IEventPublisher publisher,
         IIdentityMetrics metrics,
         TimeProvider timeProvider,
         ILogger<DoadorService> logger)
     {
         _repository = repository;
         _identityProvider = identityProvider;
-        _publisher = publisher;
         _metrics = metrics;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -78,7 +74,7 @@ public sealed class DoadorService : IDoadorService
         {
             await _identityProvider.AtribuirRoleAsync(usuarioId, RolesSistema.Doador, cancellationToken);
             doador = Doador.Criar(usuarioId, nome, email, cpf, _timeProvider.GetUtcNow().UtcDateTime);
-            await _repository.AdicionarAsync(doador, cancellationToken);
+            await _repository.AdicionarAsync(doador, CriarEvento(doador, correlationId), RoutingKeys.DoadorCadastrado, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -87,7 +83,6 @@ public sealed class DoadorService : IDoadorService
             throw;
         }
 
-        await PublicarCadastroAsync(doador, correlationId, cancellationToken);
         _metrics.DoadorCadastrado();
 
         _logger.LogInformation("Doador {DoadorId} cadastrado com CPF {Cpf}", doador.Id, doador.Cpf.Mascarado);
@@ -124,24 +119,14 @@ public sealed class DoadorService : IDoadorService
         }
     }
 
-    private async Task PublicarCadastroAsync(Doador doador, string? correlationId, CancellationToken cancellationToken)
+    private static DoadorCadastradoEvent CriarEvento(Doador doador, string? correlationId) => new()
     {
-        try
-        {
-            await _publisher.PublicarAsync(new DoadorCadastradoEvent
-            {
-                DoadorId = doador.Id,
-                NomeCompleto = doador.NomeCompleto.Valor,
-                Email = doador.Email.Valor,
-                CadastradoEm = doador.CadastradoEm,
-                CorrelationId = correlationId
-            }, RoutingKeys.DoadorCadastrado, cancellationToken);
-        }
-        catch (EventPublishException ex)
-        {
-            _logger.LogError(ex, "Doador {DoadorId} cadastrado, mas DoadorCadastradoEvent não foi publicado", doador.Id);
-        }
-    }
+        DoadorId = doador.Id,
+        NomeCompleto = doador.NomeCompleto.Valor,
+        Email = doador.Email.Valor,
+        CadastradoEm = doador.CadastradoEm,
+        CorrelationId = correlationId
+    };
 
     private static DoadorResponse ToResponse(Doador doador) => new(
         doador.Id,

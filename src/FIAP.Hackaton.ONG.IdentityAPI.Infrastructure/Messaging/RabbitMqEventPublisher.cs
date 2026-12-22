@@ -8,7 +8,7 @@ using RabbitMQ.Client;
 
 namespace FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Messaging;
 
-public sealed class RabbitMqEventPublisher : IEventPublisher, IAsyncDisposable
+public sealed class RabbitMqEventPublisher : IEventPublisher, IMensagemPublisher, IAsyncDisposable
 {
     private readonly IRabbitMqConnection _connection;
     private readonly ILogger<RabbitMqEventPublisher> _logger;
@@ -26,16 +26,19 @@ public sealed class RabbitMqEventPublisher : IEventPublisher, IAsyncDisposable
         _appId = options.Value.ClientName;
     }
 
-    public async Task PublicarAsync(IntegrationEvent evento, string routingKey, CancellationToken cancellationToken)
+    public Task PublicarAsync(IntegrationEvent evento, string routingKey, CancellationToken cancellationToken) =>
+        PublicarBrutoAsync(
+            new MensagemSaida(evento.EventId, evento.GetType().Name, routingKey, evento.CorrelationId, MessageSerializer.Serializar(evento)),
+            cancellationToken);
+
+    public async Task PublicarBrutoAsync(MensagemSaida mensagem, CancellationToken cancellationToken)
     {
-        var tipo = evento.GetType().Name;
-        MessagingMetrics.Inicializar(tipo);
-        var corpo = MessageSerializer.Serializar(evento);
+        MessagingMetrics.Inicializar(mensagem.Tipo);
         var propriedades = new BasicProperties
         {
-            MessageId = evento.EventId.ToString(),
-            Type = tipo,
-            CorrelationId = evento.CorrelationId,
+            MessageId = mensagem.MessageId.ToString(),
+            Type = mensagem.Tipo,
+            CorrelationId = mensagem.CorrelationId,
             ContentType = "application/json",
             ContentEncoding = "utf-8",
             DeliveryMode = DeliveryModes.Persistent,
@@ -46,21 +49,21 @@ public sealed class RabbitMqEventPublisher : IEventPublisher, IAsyncDisposable
         await _lock.WaitAsync(cancellationToken);
         try
         {
-            using var timer = MessagingMetrics.DuracaoPublicacao.WithLabels(tipo).NewTimer();
+            using var timer = MessagingMetrics.DuracaoPublicacao.WithLabels(mensagem.Tipo).NewTimer();
             var channel = await ObterCanalAsync(cancellationToken);
 
             await channel.BasicPublishAsync(
                 RabbitMqTopology.EventsExchange,
-                routingKey,
+                mensagem.RoutingKey,
                 mandatory: true,
                 basicProperties: propriedades,
-                body: corpo,
+                body: mensagem.Corpo,
                 cancellationToken: cancellationToken);
 
-            MessagingMetrics.EventosPublicados.WithLabels(tipo).Inc();
+            MessagingMetrics.EventosPublicados.WithLabels(mensagem.Tipo).Inc();
             _logger.LogInformation(
                 "Evento {Evento} {EventId} publicado em {Exchange} com routing key {RoutingKey} (correlação {CorrelationId})",
-                tipo, evento.EventId, RabbitMqTopology.EventsExchange, routingKey, evento.CorrelationId);
+                mensagem.Tipo, mensagem.MessageId, RabbitMqTopology.EventsExchange, mensagem.RoutingKey, mensagem.CorrelationId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -68,8 +71,8 @@ public sealed class RabbitMqEventPublisher : IEventPublisher, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            MessagingMetrics.FalhasPublicacao.WithLabels(tipo).Inc();
-            _logger.LogError(ex, "Falha ao publicar o evento {Evento} {EventId}", tipo, evento.EventId);
+            MessagingMetrics.FalhasPublicacao.WithLabels(mensagem.Tipo).Inc();
+            _logger.LogError(ex, "Falha ao publicar o evento {Evento} {EventId}", mensagem.Tipo, mensagem.MessageId);
             await DescartarCanalAsync();
             throw new EventPublishException("Não foi possível publicar o evento no broker de mensageria.", ex);
         }

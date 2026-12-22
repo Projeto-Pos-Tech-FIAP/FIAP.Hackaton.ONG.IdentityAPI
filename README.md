@@ -29,8 +29,8 @@ Fluxo:
 1. Valida os value objects (`Cpf`, `Email`, `NomeCompleto`, `Senha`) e verifica se e-mail e CPF já existem.
 2. Cria o usuário no Keycloak (Admin API, com a conta de serviço do client `conexao-api`).
 3. Atribui a role de realm `Doador`.
-4. Grava o perfil (nome, e-mail, CPF) no MongoDB `ong_identity.doadores`.
-5. Publica `DoadorCadastradoEvent` (`doador.cadastrado`) para o BFF.
+4. Grava o perfil (nome, e-mail, CPF) no MongoDB `ong_identity.doadores` **junto com o `DoadorCadastradoEvent` no outbox do documento**, numa única inserção atômica.
+5. O `OutboxRelay` publica o evento (`doador.cadastrado`) com confirmação do broker e o remove do outbox. Se o RabbitMQ estiver fora, o evento é publicado quando ele voltar.
 
 Se o passo 3 ou 4 falhar, o usuário criado no Keycloak é **removido (compensação)**, para não sobrar conta sem perfil.
 
@@ -65,7 +65,10 @@ src/
 dotnet test FIAP.Hackaton.ONG.IdentityAPI.slnx
 ```
 
-São 55 testes: CPF (formatos, dígitos, máscara), e-mail, nome, senha, cadastro (duplicidades, compensação no Keycloak, falha do broker), login (roles do token, credenciais inválidas) e autorização dos controllers.
+- **54 testes unitários:** CPF (formatos, dígitos, máscara), e-mail, nome, senha, cadastro (duplicidades, compensação no Keycloak, evento no outbox), login (roles do token, credenciais inválidas) e autorização dos controllers.
+- **5 testes de integração com MongoDB real** (Testcontainers): doador e evento gravados juntos e publicados pelo relay; e-mail e CPF duplicados barrados pelos índices únicos; **4 cadastros concorrentes com o mesmo e-mail resultam em exatamente 1 gravado**; paginação.
+
+Os testes de integração rodam sempre na CI e são ignorados localmente quando não há Docker.
 
 ## Métricas próprias
 

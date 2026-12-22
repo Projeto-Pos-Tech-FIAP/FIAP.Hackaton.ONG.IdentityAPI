@@ -3,6 +3,7 @@ using FIAP.Hackaton.ONG.IdentityAPI.Domain.Interfaces;
 using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Keycloak;
 using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Messaging;
 using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Observability;
+using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Outbox;
 using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Persistence;
 using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.Configuration;
@@ -43,6 +44,8 @@ public static class InfrastructureServiceExtensions
         services.AddScoped<IIdentityProvider, KeycloakIdentityProvider>();
 
         services.AddRabbitMqMessaging(configuration);
+        services.AddSingleton<OutboxSinal>();
+        services.AddHostedService<OutboxRelay>();
         services.AddSingleton<IIdentityMetrics, IdentityMetrics>();
 
         return services;

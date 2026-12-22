@@ -1,4 +1,5 @@
 using FIAP.Hackaton.ONG.IdentityAPI.Domain.Entities;
+using FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Outbox;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.Persistence.Documents;
@@ -11,6 +12,7 @@ public sealed class DoadorDocument
     public string Email { get; set; } = string.Empty;
     public string Cpf { get; set; } = string.Empty;
     public DateTime CadastradoEm { get; set; }
+    public List<OutboxEntry> Outbox { get; set; } = [];
 
     public static DoadorDocument FromDomain(Doador doador) => new()
     {
