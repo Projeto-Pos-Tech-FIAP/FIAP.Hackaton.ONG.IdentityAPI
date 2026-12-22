@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FIAP.Hackaton.ONG.IdentityAPI.Api/FIAP.Hackaton.ONG.IdentityAPI.Api.csproj" />
+    <Project Path="src/FIAP.Hackaton.ONG.IdentityAPI.Application/FIAP.Hackaton.ONG.IdentityAPI.Application.csproj" />
+    <Project Path="src/FIAP.Hackaton.ONG.IdentityAPI.Domain/FIAP.Hackaton.ONG.IdentityAPI.Domain.csproj" />
+    <Project Path="src/FIAP.Hackaton.ONG.IdentityAPI.Infrastructure/FIAP.Hackaton.ONG.IdentityAPI.Infrastructure.csproj" />
+    <Project Path="src/FIAP.Hackaton.ONG.IdentityAPI.Tests/FIAP.Hackaton.ONG.IdentityAPI.Tests.csproj" />
+  </Folder>
+</Solution>
